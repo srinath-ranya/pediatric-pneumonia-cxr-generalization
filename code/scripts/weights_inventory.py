@@ -11,7 +11,7 @@ The permission tier comes from the most restrictive input: training data, pretra
 Tiers
   A  Open: CC BY 4.0. All inputs public and permissive (Kermany CC BY 4.0, V7 outlines CC BY 4.0, NIH ChestX-ray14
      public, Lung-PET-CT-Dx CC BY 4.0, RAD-DINO MIT). Commercial use allowed with attribution.
-  B  Research only: CC BY-NC 4.0 + research use only, not for clinical use, no re-identification (D-133). Saw
+  B  Research only: Research-Only Model Licence 1.0 (D-140; was CC BY-NC 4.0 + conditions, D-133). Saw
      VinDr-PCXR (PhysioNet Restricted Health Data License 1.5.0, clause 6: research use only).
   C  Research only AND a Google "Model Derivative": tier B plus Google's Health AI Developer Foundations terms
      (D-129): if distributed, must carry those terms, their use restrictions and a notice. Taught by EmbeddingGemma.
@@ -100,7 +100,7 @@ FAMILIES = [
 ]
 TIER_TEXT = OrderedDict([
     ("A", "Open: CC BY 4.0 (commercial use allowed with attribution)"),
-    ("B", "Research only: CC BY-NC 4.0 + research use only, not clinical, no re-identification"),
+    ("B", "Research only: Research-Only Model Licence 1.0 (research only, not clinical, no re-identification)"),
     ("C", "Research only + Google HAI-DEF Model Derivative terms"),
     ("D", "Do not release: training-data licence unclear"),
     ("E", "Not worth releasing"),
@@ -156,7 +156,7 @@ def main() -> int:
           "2. **Tier C (EmbeddingGemma-taught) models.** Under the HAI-DEF terms they are Model Derivatives. Releasing "
           "them means shipping Google's terms and use restrictions with them (D-129). Recommendation: do not release; "
           "no headline result depends on them (the headline teacher is RAD-DINO, D-087).",
-          "3. **Tier B (VinDr-PCXR) models.** Release under CC BY-NC 4.0 plus the research-only conditions (D-133). The "
+          "3. **Tier B (VinDr-PCXR) models.** Release under the Research-Only Model Licence 1.0 (D-140). The "
           "owner may ask PhysioNet for written confirmation first.",
           "4. **Tier D (Kaggle Chest CT).** The dataset page gives no clear licence. Do not release unless the owner "
           "confirms one.",

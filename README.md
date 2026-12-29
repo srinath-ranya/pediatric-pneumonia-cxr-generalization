@@ -131,6 +131,10 @@ laptop CPU in well under a second per film, and on a remote server through an SS
 **Just want lung masks for pediatric chest X-rays?** Use the segmenter package: see [pedlung/README.md](pedlung/README.md)
 (`pip install -e pedlung`, then `python -m pedlung images/ --out results`). Its weights are a release asset.
 
+**Want the pneumonia models?** Download a package from the Releases page and read its model card. The Open ones
+(trained on Kermany only) allow commercial use with attribution; the research-only ones (trained with VinDr-PCXR)
+are for scientific research only. Overview and conditions: [WEIGHTS.md](WEIGHTS.md).
+
 **Have your own image dataset?** Before training on it, run the shortcut test:
 `python tools/shortcut_test.py my_dataset` (one folder per class). It reports whether file properties alone, such as
 image size or JPEG compression, can predict the labels, which is how a model scores well without looking at the
@@ -199,7 +203,7 @@ results for it, no images, IDs or per-image outputs.
 - Code: MIT ([LICENSE](LICENSE)). Text and figures: CC BY 4.0 ([LICENSE-CONTENT.md](LICENSE-CONTENT.md)).
 - Model weights: **what you may do depends on what each model learned from** ([WEIGHTS.md](WEIGHTS.md)):
   - 🟢 **Open, commercial use allowed** (CC BY 4.0): `pedlung` and models trained only on public data (Kermany, NIH).
-  - 🟠 **Research only** (CC BY-NC 4.0 + conditions): every model that saw VinDr-PCXR, including the headline
+  - 🟠 **Research only** ([Research-Only Model Licence](LICENSE-RESEARCH-WEIGHTS.md)): every model that saw VinDr-PCXR, including the headline
     distilled models.
   - ⛔ **Not released**: models taught by Google's EmbeddingGemma, and the lung-CT models trained on Kaggle images.
 
