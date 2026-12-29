@@ -2,7 +2,8 @@
 
     python tools/check_release.py <repo folder> [--vindr-csv <folder with VinDr-PCXR image_labels_*.csv, annotations_*.csv>]
 
-FAIL: model weights or array files; DICOM/NIfTI; PDFs or Office files; images outside figures/; any VinDr-PCXR image ID
+FAIL: model weights or array files; DICOM/NIfTI; PDFs or Office files; images outside figures/ (except the two named
+Kermany sample films in demo/samples/, CC BY 4.0); any VinDr-PCXR image ID
 (exact match against the CSVs given); local absolute paths; secrets (tokens, private keys).
 WARN: other 32-character hex strings; e-mail addresses; placeholders like [Author name]; files over 5 MB.
 Figures are not inspected for content: look at each one before publishing.
@@ -16,6 +17,7 @@ from pathlib import Path
 FAIL_EXT = {".pt", ".pth", ".ckpt", ".safetensors", ".onnx", ".h5", ".npy", ".npz", ".pkl", ".joblib", ".dcm",
             ".dicom", ".nii", ".gz", ".zip", ".pdf", ".docx", ".doc", ".pptx", ".xlsx"}
 IMG_EXT = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".gif", ".webp"}
+ALLOWED_IMAGES = {"demo/samples/sample_normal.jpg", "demo/samples/sample_pneumonia.jpg"}  # public Kermany films, CC BY 4.0
 TEXT_EXT = {".py", ".sh", ".md", ".txt", ".csv", ".json", ".cff", ".toml", ".yml", ".yaml", ".cfg", ".ini", ".html",
             ".js", ".css", ""}
 ABS_PATH = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/](?:Users|LUNG|Lung|ProgramData|Program Files)|/mnt/[a-z]/|/home/[a-z]|"
@@ -59,7 +61,7 @@ def main():
             fails.append(f"{rel}: file type {ext} is not allowed")
             continue
         if ext in IMG_EXT:
-            if not rel.startswith("figures/"):
+            if not rel.startswith("figures/") and rel not in ALLOWED_IMAGES:
                 fails.append(f"{rel}: image outside figures/")
             continue
         if ext not in TEXT_EXT:

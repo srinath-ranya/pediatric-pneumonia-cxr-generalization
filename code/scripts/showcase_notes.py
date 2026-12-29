@@ -235,20 +235,73 @@ def note_crops():
     O, on = _load("cxr3_lungcrop_ours_2*.json")
     L = _head("06", "Do lung crops help?",
               "Does cropping each film to the lungs, to remove text, markers and body outside the chest, improve "
-              "external accuracy?", "code/scripts/cxr3_lungcrop.py, code/scripts/cxr3_lungcrop_ours.py", [cn, on])
-    L += ["| Comparison (ResNet-18, three-site training) | VinDr-PCXR AUC difference [95% CI] | Kermany |",
+              "external accuracy? And does a better, pediatric segmenter (pedlung, note 07) make the crops work?",
+              "code/scripts/cxr3_lungcrop.py, code/scripts/cxr3_lungcrop_ours.py", [cn, on])
+    L += ["**What a crop is.** A lung segmenter finds both lungs; the film is cut to the box around them plus 5% on "
+          "each side, then resized. Everything inside the box is kept (heart, spine, ribs, part of the abdomen). "
+          "Models were trained on crops of Kermany, VinDr-PCXR and NIH training films (three-site training, note 03) "
+          "and tested on crops. Two segmenters made the boxes: an adult-trained one (TorchXRayVision PSPNet) and "
+          "pedlung, our pediatric segmenter.", "",
+          "## Short answer", "",
+          "| Comparison (ResNet-18, three-site training) | VinDr-PCXR AUC difference [95% CI] | Kermany |",
           "| --- | --- | --- |"]
-    for k, lab in (("plain", "Crop minus full film, no teacher"), ("kd", "Crop minus full film, with teacher")):
+    for k, lab in (("plain", "Adult-segmenter crop minus full film, no teacher"),
+                   ("kd", "Adult-segmenter crop minus full film, with teacher")):
         a, b = C["crop_minus_full"][f"{k}/resnet18-img224/vindr"], C["crop_minus_full"][f"{k}/resnet18-img224/kermany"]
         L.append(f"| {lab} | {dd(a['diff'])} ({a['verdict']}) | {dd(b['diff'])} ({b['verdict']}) |")
-    a, b = O["ours_minus_psp"]["plain/resnet18-img224/vindr"], O["ours_minus_psp"]["plain/resnet18-img224/kermany"]
-    L.append(f"| Pediatric-segmenter crop minus adult-segmenter crop | {dd(a['diff'])} ({a['verdict']}) | "
-             f"{dd(b['diff'])} ({b['verdict']}) |")
-    lk = O["leak"]["pspnet/kermany"]
-    L += ["", "- Crops did not raise external accuracy; without a teacher they lowered it.",
-          f"- The crop box itself carries the label: its geometry alone predicts Kermany pneumonia with AUC "
-          f"{ci(lk['geometry_auc'])}. Pneumonia films are framed more tightly around the chest (note 08).", "",
-          "## Caveats", "", "- One architecture (ResNet-18) and one crop margin were tested.", ""]
+    for key, lab in (("ours_minus_psp", "pedlung crop minus adult-segmenter crop, no teacher"),
+                     ("ours_minus_full", "pedlung crop minus full film, no teacher")):
+        a, b = O[key]["plain/resnet18-img224/vindr"], O[key]["plain/resnet18-img224/kermany"]
+        L.append(f"| {lab} | {dd(a['diff'])} ({a['verdict']}) | {dd(b['diff'])} ({b['verdict']}) |")
+    L += ["", "- Crops did not raise accuracy at the other hospital (VinDr-PCXR); several lowered it. On Kermany, "
+          "the hospital most models already score about 98-99 on, crops gave small gains.",
+          "- A better segmenter did not change that: pedlung crops and adult-segmenter crops were never clearly "
+          "different.", "",
+          "## Full results with pedlung crops", "",
+          "AUC (%) of 3-seed ensembles, 95% CI in brackets for differences (2,000 paired bootstrap resamples; patients "
+          "for NIH). *Teacher*: distilled from the frozen RAD-DINO probe (note 03).", "",
+          "| Model | Teacher | Test set | Full film | Adult-segmenter crop | pedlung crop | pedlung minus adult | "
+          "pedlung minus full |", "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    sets = (("vindr", "VinDr-PCXR"), ("kermany", "Kermany"), ("nih_child", "NIH children"), ("nih_adult", "NIH adults"))
+    for exp, en in (("resnet18-img224", "ResNet-18"), ("convnext_tiny-img224", "ConvNeXt-Tiny")):
+        for arm, an in (("plain", "no"), ("kd", "yes")):
+            for st, sn in sets:
+                a = lambda src: O["auc"][f"{arm}/{src}/{exp}/{st}"]
+                d1, d2 = O["ours_minus_psp"][f"{arm}/{exp}/{st}"], O["ours_minus_full"][f"{arm}/{exp}/{st}"]
+                L.append(f"| {en} | {an} | {sn} | {pc(a('full')[0])} | {pc(a('psp')[0])} | {pc(a('ours')[0])} | "
+                         f"{dd(d1['diff'])} {d1['verdict']} | {dd(d2['diff'])} {d2['verdict']} |")
+    n_lower = sum(O["ours_minus_full"][f"{arm}/{exp}/vindr"]["verdict"] == "lower"
+                  for exp in ("resnet18-img224", "convnext_tiny-img224") for arm in ("plain", "kd"))
+    n_psp = sum(v["verdict"] != "no clear difference" for k, v in O["ours_minus_psp"].items() if not k.endswith("_val"))
+    L += ["", f"- pedlung crop minus adult-segmenter crop: {n_psp} clear differences in 16 test comparisons.",
+          f"- pedlung crop minus full film at VinDr-PCXR: lower in {n_lower} of 4 models, no clear difference in the "
+          "rest. The one clear gain anywhere is ConvNeXt-Tiny without a teacher on NIH children, a small test set "
+          "(49 pneumonia films from 21 children), which did not repeat with the teacher.",
+          "- Validation-set results are in the result file; pedlung and adult-segmenter crops were not clearly "
+          "different there either.", "",
+          "## Why a better segmenter does not help: the box gives the label away", "",
+          "Without any classifier, the box's position and shape alone (and the lung area alone) predict pneumonia:", "",
+          "| Test set | Segmenter | Box geometry alone, AUC | Lung area alone, AUC |", "| --- | --- | --- | --- |"]
+    for st, sn in (("kermany", "Kermany"), ("vindr", "VinDr-PCXR")):
+        for sg, sgn in (("pspnet", "adult (PSPNet)"), ("pedlung", "pedlung")):
+            lk = O["leak"][f"{sg}/{st}"]
+            L.append(f"| {sn} | {sgn} | {ci(lk['geometry_auc'])} | {ci(lk['area_auc'])} |")
+    L += ["", "pedlung weakens the lung-area signal on Kermany (it no longer misses lung filled in by pneumonia, "
+          "note 07). The box geometry signal is the same with either segmenter at both hospitals: pneumonia and "
+          "normal films are framed differently (note 08). That comes from how the films were taken, so better "
+          "outlines cannot remove it.", "",
+          "## What was not tested", "",
+          "- **Lungs only.** We did not train on films with everything outside the pedlung outline blacked out. A "
+          "lungs-only version was tested only with the adult segmenter and only for models trained on Kermany alone "
+          "(shortcut study, `code/scripts/cxr_shortcut.py`): ResNet-18 scored 98.8 on Kermany but 75.1 at VinDr-PCXR "
+          "(72.4 on full films, no clear difference), ConvNeXt-Tiny 99.4 and 73.9 (68.7 on full films, no clear "
+          "difference). Blanking the body around the lungs left most of the gap between hospitals.",
+          "- Other crop margins.", "",
+          "## Caveats", "",
+          "- Two architectures (ResNet-18, ConvNeXt-Tiny) and one crop margin (5%).",
+          "- pedlung was trained on Kermany training and validation films, so its Kermany crops are not fully "
+          "independent of the segmenter; the Kermany test films were held out from it.",
+          "- NIH labels are text-mined, and RAD-DINO (the teacher) was pretrained on NIH ChestX-ray14.", ""]
     return "06-lung-crops.md", "\n".join(L)
 
 
@@ -370,6 +423,7 @@ def note_negative():
     att = [m[k]["att_sens"][0] for k in m]
     cr = C["crop_minus_full"]["plain/resnet18-img224/vindr"]
     oc = O["ours_minus_psp"]["plain/resnet18-img224/vindr"]
+    of = O["ours_minus_full"]["plain/resnet18-img224/vindr"]
     tw, pe = T["models"]["twosite/convnext_tiny-img224"], T["models"]["peds/convnext_tiny-img224"]
     vit = E["distillation"]["mobilenet_v3_small-img224"]["all"]["vit_minus_plain"]["auc"]
     cnn = E["distillation"]["mobilenet_v3_small-img224"]["all"]["cnn_minus_plain"]["auc"]
@@ -393,9 +447,14 @@ def note_negative():
           f"Haar 1 level {au('mobilenet_v3_small-haar1')}, 2 levels {au('mobilenet_v3_small-haar2')}; ResNet-18: "
           f"224 px {au('resnet18-img224')}, 112 px {au('resnet18-img112')}, Haar 1 level {au('resnet18-haar1')}, "
           f"2 levels {au('resnet18-haar2')}; intervals overlap).",
-          f"2. **Cropping to the lungs** ([note 06](06-lung-crops.md)). Without a teacher, crops lowered VinDr-PCXR "
-          f"AUC by {dd(cr['diff'])} ({cr['verdict']}); a better (pediatric) segmenter for the crop changed nothing "
-          f"({dd(oc['diff'])}, {oc['verdict']}).",
+          f"2. **Cropping to the lungs, even with our own pediatric segmenter** ([note 06](06-lung-crops.md)). "
+          f"Without a teacher, adult-segmenter crops lowered VinDr-PCXR AUC by {dd(cr['diff'])} ({cr['verdict']}). "
+          f"Crops from pedlung, which outlines children's lungs far better (note 07), were no better than the adult "
+          f"crops ({dd(oc['diff'])}, {oc['verdict']}; no clear difference in any of 16 test comparisons) and lowered "
+          f"VinDr-PCXR AUC against the full film by {dd(of['diff'])} ({of['verdict']}; lower for 3 of 4 models). "
+          "The crop box's shape alone predicts pneumonia (AUC about 70 on Kermany) with either segmenter. Blanking "
+          "everything outside the lungs (tested with the adult segmenter, Kermany-trained models only) also left "
+          "most of the gap between hospitals.",
           f"3. **Adding NIH children** to two-hospital training ([note 03](03-multisite-distillation.md)). VinDr-PCXR "
           f"{pc(tw['vindr'][0][0])} to {pc(pe['vindr'][0][0])}; NIH children {pc(tw['nih_child'][0][0])} to "
           f"{pc(pe['nih_child'][0][0])}. Only adding all NIH films (adults included) moved the NIH scores.",
