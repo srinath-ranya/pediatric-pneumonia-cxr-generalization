@@ -8,3 +8,8 @@ __pycache__/
 data/
 runs/
 models/
+code/datasets/
+code/splits/
+code/reports/
+*.dcm
+*.dicom
