@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>pedlung outliner (offline)</title>
+<!--
+  pedlung outliner: offline outlining page for chest X-rays. Runs entirely in the browser from a local file; no network
+  access, nothing is uploaded. Open this file in Chrome or Edge, click "Open sample folder" and choose a folder that
+  contains images/ (PNG or JPEG). Outlines are written to its outlines/ subfolder, one JSON file per image, in native
+  image pixel coordinates. Protocol: OUTLINING_PROTOCOL.md. Other browsers: "Open images..." saves by download.
+  Do not put identifiable patient data in the folder unless your ethics approval and data agreement allow it.
+-->
+<style>
+  :root { --bg:#16181c; --panel:#202329; --ink:#e8e8e8; --muted:#9aa0a6; --line:#33363d; --accent:#4c8dff; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:13px/1.35 system-ui, sans-serif; }
+  #app { display:grid; grid-template-columns: 290px 1fr; height:100%; }
+  #side { background:var(--panel); border-right:1px solid var(--line); padding:10px 12px; overflow-y:auto; }
+  #stage { position:relative; overflow:hidden; cursor:crosshair; }
+  canvas { position:absolute; inset:0; }
+  h1 { font-size:15px; margin:0 0 6px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:14px 0 6px; }
+  button, select, input[type=text], textarea { background:#2b2f36; color:var(--ink); border:1px solid var(--line);
+    border-radius:4px; padding:4px 7px; font:inherit; }
+  button { cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:4px 0; }
+  .grow { flex:1; }
+  .muted { color:var(--muted); }
+  .struct { display:grid; grid-template-columns: 14px 1fr auto; gap:6px; align-items:center; padding:3px 4px;
+    border-radius:4px; cursor:pointer; }
+  .struct.sel { background:#2f3540; outline:1px solid var(--accent); }
+  .sw { width:12px; height:12px; border-radius:2px; }
+  .struct select { padding:1px 3px; font-size:12px; }
+  textarea { width:100%; height:52px; resize:vertical; }
+  #status { position:absolute; left:8px; bottom:6px; background:rgba(0,0,0,.6); padding:3px 8px; border-radius:4px;
+    pointer-events:none; font-size:12px; }
+  #help { position:absolute; right:8px; top:8px; background:rgba(0,0,0,.65); padding:8px 10px; border-radius:6px;
+    max-width:330px; font-size:12px; display:none; }
+  #help.show { display:block; }
+  kbd { background:#333; border:1px solid #555; border-radius:3px; padding:0 4px; font-size:11px; }
+  .warn { color:#ffb454; }
+  .ok { color:#7ee787; }
+  input[type=range] { width:100%; }
+  #list { max-height:150px; overflow-y:auto; border:1px solid var(--line); border-radius:4px; }
+  #list div { padding:2px 6px; cursor:pointer; display:flex; justify-content:space-between; }
+  #list div.cur { background:#2f3540; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="side">
+    <h1>pedlung outliner</h1>
+    <div class="muted">Offline. Nothing leaves this computer.</div>
+
+    <h2>Files</h2>
+    <div class="row">
+      <button id="openDir" title="Chrome/Edge: pick a folder that contains images/">Open sample folder</button>
+      <input type="file" id="openFiles" multiple accept="image/png,image/jpeg" style="display:none">
+      <button id="openFilesBtn" title="Fallback for other browsers: saves by download">Open images…</button>
+    </div>
+    <div id="saveMode" class="muted"></div>
+    <div class="row">
+      <button id="prev">◀ Prev</button>
+      <span id="pos" class="grow" style="text-align:center">–</span>
+      <button id="next">Next ▶</button>
+    </div>
+    <div id="list"></div>
+
+    <h2>Layer</h2>
+    <div class="row">
+      <button data-mode="box" class="mode">1 · Chest box</button>
+      <button data-mode="poly" class="mode">2 · Outlines</button>
+      <button data-mode="rib" class="mode">3 · Rib points</button>
+    </div>
+    <div id="modeHelp" class="muted"></div>
+
+    <div id="boxPanel">
+      <h2>Chest box (required)</h2>
+      <div class="row"><span id="boxInfo" class="grow muted">none</span><button id="boxClear">Clear</button></div>
+      <div class="row">Confidence
+        <select id="boxConf"><option value="sure">sure</option><option value="unsure">unsure</option></select></div>
+    </div>
+
+    <div id="polyPanel">
+      <h2>Outlines (optional)</h2>
+      <div id="structs"></div>
+      <div class="row"><button id="polyClose">Close shape (Enter)</button><button id="polyClear">Redraw</button></div>
+    </div>
+
+    <div id="ribPanel">
+      <h2>Rib points (optional)</h2>
+      <div class="row">
+        <button data-side="right" class="side">Patient's right (image left)</button>
+        <button data-side="left" class="side">Patient's left (image right)</button>
+      </div>
+      <div class="row muted">Counted: right <b id="ribR">0</b> · left <b id="ribL">0</b></div>
+      <div class="row"><button id="ribClear">Clear this side</button></div>
+    </div>
+
+    <h2>View</h2>
+    <div class="row">Contrast <input type="range" id="contrast" min="50" max="300" value="100"></div>
+    <div class="row">Brightness <input type="range" id="bright" min="40" max="200" value="100"></div>
+    <div class="row"><label><input type="checkbox" id="invert"> invert</label>
+      <label><input type="checkbox" id="showAll" checked> show all layers</label>
+      <button id="fit">Fit (F)</button><button id="resetView">Reset levels</button></div>
+
+    <h2>This image</h2>
+    <div class="row"><label><input type="checkbox" id="unusable"> image unusable (not a frontal chest film, unreadable)</label></div>
+    <textarea id="notes" placeholder="Notes (anything unusual, why a structure was skipped)"></textarea>
+    <div class="row"><button id="save">Save (Ctrl+S)</button><button id="dl">Download JSON</button>
+      <button id="dlAll">Download all</button></div>
+    <div id="saved" class="muted"></div>
+    <div class="row"><button id="helpBtn">Help (H)</button></div>
+  </div>
+
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="status">Open the sample folder to start.</div>
+    <div id="help">
+      <b>Chest box</b>: drag to draw one rectangle around the whole rib cage: lung apices at the top, the outer rib
+      edges at the sides, the lowest diaphragm / costophrenic angles at the bottom. Drag corners or edges to adjust,
+      drag inside to move.<br><br>
+      <b>Outlines</b>: pick a structure, click points around it; click the first point (or Enter) to close.
+      Drag a point to move it. <kbd>Alt</kbd>+click a point deletes it. <kbd>Shift</kbd>+click on an edge inserts a
+      point. <kbd>Backspace</kbd> removes the last point of an open shape.<br><br>
+      <b>Rib points</b>: on each side, click the middle of each rib where it crosses the dashed guide line, from top
+      to bottom. Drag to move, <kbd>Alt</kbd>+click to delete.<br><br>
+      <b>View</b>: wheel = zoom, right-drag or <kbd>Space</kbd>+drag = pan, <kbd>F</kbd> = fit.<br>
+      <b>Keys</b>: <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> layers · <kbd>Q</kbd>–<kbd>T</kbd> structures (q w e r t) ·
+      <kbd>N</kbd>/<kbd>→</kbd> next · <kbd>P</kbd>/<kbd>←</kbd> previous · <kbd>Ctrl+Z</kbd> undo ·
+      <kbd>Ctrl+S</kbd> save · <kbd>H</kbd> help. Moving to another image saves automatically.
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const VERSION = "pedlung-outliner-1.0";
+const STRUCTS = [
+  { id: "right_lung",  label: "Right lung (image left)",  color: "#ff6b6b", key: "q" },
+  { id: "left_lung",   label: "Left lung (image right)",  color: "#ffa94d", key: "w" },
+  { id: "heart",       label: "Heart",                    color: "#51cf66", key: "e" },
+  { id: "mediastinum", label: "Mediastinum (+ thymus)",   color: "#4dabf7", key: "r" },
+  { id: "trachea",     label: "Trachea",                  color: "#ffe066", key: "t" },
+];
+const BOX_COLOR = "#e599f7", RIB_COLOR = { right: "#63e6be", left: "#74c0fc" };
+
+// ---------------------------------------------------------------- state
+let files = [];          // [{name, file|handle}]
+let idx = -1;
+let img = null;          // HTMLImageElement of current file
+let A = null;            // annotation of current image
+let dirImages = null, dirOut = null;   // File System Access handles
+let mode = "box", curStruct = "right_lung", curSide = "right";
+let view = { s: 1, x: 0, y: 0 };
+let undo = [], dirty = false, tStart = 0;
+const done = {};         // name -> true when a saved file exists / was saved
+
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const $ = (id) => document.getElementById(id);
+
+function blank(name, w, h) {
+  const polys = {}, conf = {}, notVisible = {};
+  for (const s of STRUCTS) { polys[s.id] = { points: [], closed: false }; conf[s.id] = "sure"; notVisible[s.id] = false; }
+  return { image: name, width: w, height: h, chest_box: null, chest_box_confidence: "sure",
+           structures: polys, confidence: conf, not_visible: notVisible,
+           ribs: { right: [], left: [] }, unusable: false, notes: "", seconds: 0, tool: VERSION, saved_at: null };
+}
+const lsKey = (n) => "wavescreen-outliner:" + n;
+const snapshot = () => JSON.stringify(A);
+function pushUndo() { if (!A) return; undo.push(snapshot()); if (undo.length > 200) undo.shift(); dirty = true; }
+function doUndo() { if (undo.length) { A = JSON.parse(undo.pop()); dirty = true; syncPanel(); draw(); } }
+
+// ---------------------------------------------------------------- files
+$("openDir").onclick = async () => {
+  if (!window.showDirectoryPicker) { alert("This browser cannot write to folders. Use Chrome or Edge, or 'Open images…' (saves by download)."); return; }
+  try {
+    const root = await window.showDirectoryPicker({ mode: "readwrite" });
+    try { dirImages = await root.getDirectoryHandle("images"); } catch { dirImages = root; }
+    dirOut = await root.getDirectoryHandle("outlines", { create: true });
+    files = [];
+    for await (const [name, h] of dirImages.entries())
+      if (h.kind === "file" && /\.(png|jpe?g)$/i.test(name)) files.push({ name, handle: h });
+    files.sort((a, b) => a.name.localeCompare(b.name));
+    const doneStems = new Set();
+    for await (const [name, h] of dirOut.entries())
+      if (h.kind === "file" && /\.json$/i.test(name)) doneStems.add(name.replace(/\.json$/i, ""));
+    for (const f of files) if (doneStems.has(f.name.replace(/\.(png|jpe?g)$/i, ""))) done[f.name] = true;
+    $("saveMode").innerHTML = '<span class="ok">Saving to outlines/ in the chosen folder.</span>';
+    buildList(); await openIdx(firstUndone());
+  } catch (e) { if (e.name !== "AbortError") alert("Could not open folder: " + e.message); }
+};
+$("openFilesBtn").onclick = () => $("openFiles").click();
+$("openFiles").onchange = async (ev) => {
+  files = [...ev.target.files].filter(f => /\.(png|jpe?g)$/i.test(f.name)).map(f => ({ name: f.name, file: f }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  dirOut = null;
+  $("saveMode").innerHTML = '<span class="warn">Download mode: use "Download all" at the end and put the file in outlines/.</span>';
+  for (const f of files) if (localStorage.getItem(lsKey(f.name))) done[f.name] = true;
+  buildList(); await openIdx(firstUndone());
+};
+const firstUndone = () => { const i = files.findIndex(f => !done[f.name]); return i < 0 ? 0 : i; };
+
+function buildList() {
+  const L = $("list"); L.innerHTML = "";
+  files.forEach((f, i) => {
+    const d = document.createElement("div");
+    d.innerHTML = `<span>${f.name}</span><span>${done[f.name] ? "✓" : ""}</span>`;
+    if (i === idx) d.className = "cur";
+    d.onclick = () => openIdx(i);
+    L.appendChild(d);
+  });
+  const n = Object.keys(done).filter(k => files.some(f => f.name === k)).length;
+  $("pos").textContent = files.length ? `${idx + 1} / ${files.length}  (${n} saved)` : "–";
+}
+
+async function readSaved(name) {
+  const local = localStorage.getItem(lsKey(name));
+  if (dirOut) {
+    try {
+      const fh = await dirOut.getFileHandle(name.replace(/\.(png|jpe?g)$/i, ".json"));
+      const disk = JSON.parse(await (await fh.getFile()).text());
+      if (local) { const l = JSON.parse(local); if ((l.saved_at || "") > (disk.saved_at || "")) return l; }
+      return disk;
+    } catch { /* no file yet */ }
+  }
+  return local ? JSON.parse(local) : null;
+}
+
+async function openIdx(i) {
+  if (!files.length) return;
+  if (A && dirty) await save(true);
+  idx = Math.max(0, Math.min(files.length - 1, i));
+  const f = files[idx], blob = f.file || await f.handle.getFile();
+  const url = URL.createObjectURL(blob);
+  img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; });
+  const s = await readSaved(f.name);
+  A = s && s.width === img.naturalWidth ? s : blank(f.name, img.naturalWidth, img.naturalHeight);
+  for (const st of STRUCTS) if (!A.structures[st.id]) { A.structures[st.id] = { points: [], closed: false }; A.confidence[st.id] = "sure"; A.not_visible[st.id] = false; }
+  undo = []; dirty = false; tStart = performance.now();
+  if (!A.chest_box) setMode("box");
+  fit(); syncPanel(); buildList(); draw();
+}
+$("prev").onclick = () => openIdx(idx - 1);
+$("next").onclick = () => openIdx(idx + 1);
+
+async function save(quiet) {
+  if (!A) return;
+  A.seconds = Math.round((A.seconds || 0) + (performance.now() - tStart) / 1000); tStart = performance.now();
+  A.notes = $("notes").value; A.unusable = $("unusable").checked;
+  for (const side of ["right", "left"]) A.ribs[side].sort((p, q) => p[1] - q[1]);
+  A.saved_at = new Date().toISOString(); A.tool = VERSION;
+  const txt = JSON.stringify(A, null, 1);
+  localStorage.setItem(lsKey(A.image), txt);
+  if (dirOut) {
+    try {
+      const fh = await dirOut.getFileHandle(A.image.replace(/\.(png|jpe?g)$/i, ".json"), { create: true });
+      const w = await fh.createWritable(); await w.write(txt); await w.close();
+      $("saved").innerHTML = `<span class="ok">Saved ${A.image.replace(/\.(png|jpe?g)$/i, ".json")} at ${new Date().toLocaleTimeString()}</span>`;
+    } catch (e) { $("saved").innerHTML = `<span class="warn">Disk save failed (${e.message}); kept in browser backup.</span>`; }
+  } else if (!quiet) {
+    $("saved").innerHTML = '<span class="warn">Kept in browser backup. Use Download.</span>';
+  }
+  done[A.image] = true; dirty = false; buildList();
+}
+$("save").onclick = () => save(false);
+function download(name, txt) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "application/json" }));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+$("dl").onclick = async () => { await save(true); download(A.image.replace(/\.(png|jpe?g)$/i, ".json"), JSON.stringify(A, null, 1)); };
+$("dlAll").onclick = async () => {
+  await save(true);
+  const all = {}; for (const f of files) { const t = localStorage.getItem(lsKey(f.name)); if (t) all[f.name] = JSON.parse(t); }
+  download("outlines_all.json", JSON.stringify(all, null, 1));
+};
+setInterval(() => { if (dirty) save(true); }, 15000);
+window.addEventListener("beforeunload", (e) => { if (dirty) { save(true); e.preventDefault(); e.returnValue = ""; } });
+
+// ---------------------------------------------------------------- panel
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll(".mode").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
+  $("boxPanel").style.display = m === "box" ? "" : "none";
+  $("polyPanel").style.display = m === "poly" ? "" : "none";
+  $("ribPanel").style.display = m === "rib" ? "" : "none";
+  $("modeHelp").textContent = {
+    box: "Drag one rectangle around the whole rib cage (apices, outer rib edges, lowest diaphragm).",
+    poly: "Pick a structure, click around it, click the first point to close.",
+    rib: "Click the middle of each rib where it crosses the dashed line, top to bottom.",
+  }[m];
+  draw();
+}
+document.querySelectorAll(".mode").forEach(b => b.onclick = () => setMode(b.dataset.mode));
+document.querySelectorAll(".side").forEach(b => b.onclick = () => { curSide = b.dataset.side; syncPanel(); draw(); });
+
+function buildStructs() {
+  const box = $("structs"); box.innerHTML = "";
+  for (const s of STRUCTS) {
+    const d = document.createElement("div"); d.className = "struct"; d.dataset.id = s.id;
+    d.innerHTML = `<span class="sw" style="background:${s.color}"></span>
+      <span>${s.label} <span class="muted" id="st_${s.id}"></span></span>
+      <select id="cf_${s.id}"><option value="sure">sure</option><option value="unsure">unsure</option>
+      <option value="not_visible">not visible</option></select>`;
+    d.onclick = (e) => { if (e.target.tagName !== "SELECT" && e.target.tagName !== "OPTION") { curStruct = s.id; syncPanel(); draw(); } };
+    box.appendChild(d);
+    d.querySelector("select").onchange = (e) => {
+      pushUndo(); const v = e.target.value;
+      A.not_visible[s.id] = v === "not_visible"; A.confidence[s.id] = v === "not_visible" ? "sure" : v; syncPanel(); draw();
+    };
+  }
+}
+buildStructs();
+
+function syncPanel() {
+  if (!A) return;
+  const b = A.chest_box;
+  $("boxInfo").textContent = b ? `${Math.round(b.x1 - b.x0)} × ${Math.round(b.y1 - b.y0)} px` : "none (required)";
+  $("boxInfo").className = "grow " + (b ? "ok" : "warn");
+  $("boxConf").value = A.chest_box_confidence || "sure";
+  for (const s of STRUCTS) {
+    const p = A.structures[s.id];
+    $("st_" + s.id).textContent = A.not_visible[s.id] ? "· not visible" : p.closed ? "· done" : p.points.length ? `· ${p.points.length} pts (open)` : "";
+    $("cf_" + s.id).value = A.not_visible[s.id] ? "not_visible" : A.confidence[s.id];
+  }
+  document.querySelectorAll(".struct").forEach(d => d.classList.toggle("sel", d.dataset.id === curStruct));
+  document.querySelectorAll(".side").forEach(b => b.classList.toggle("on", b.dataset.side === curSide));
+  $("ribR").textContent = A.ribs.right.length; $("ribL").textContent = A.ribs.left.length;
+  $("notes").value = A.notes || ""; $("unusable").checked = !!A.unusable;
+}
+$("boxConf").onchange = (e) => { pushUndo(); A.chest_box_confidence = e.target.value; };
+$("boxClear").onclick = () => { if (A && A.chest_box) { pushUndo(); A.chest_box = null; syncPanel(); draw(); } };
+$("polyClear").onclick = () => { if (!A) return; pushUndo(); A.structures[curStruct] = { points: [], closed: false }; syncPanel(); draw(); };
+$("polyClose").onclick = () => closePoly();
+$("ribClear").onclick = () => { if (!A) return; pushUndo(); A.ribs[curSide] = []; syncPanel(); draw(); };
+$("notes").oninput = () => { if (A) { A.notes = $("notes").value; dirty = true; } };
+$("unusable").onchange = () => { if (A) { pushUndo(); A.unusable = $("unusable").checked; } };
+for (const id of ["contrast", "bright", "invert", "showAll"]) $(id).oninput = draw;
+$("resetView").onclick = () => { $("contrast").value = 100; $("bright").value = 100; $("invert").checked = false; draw(); };
+$("fit").onclick = () => { fit(); draw(); };
+$("helpBtn").onclick = () => $("help").classList.toggle("show");
+
+function closePoly() {
+  const p = A && A.structures[curStruct];
+  if (p && !p.closed && p.points.length >= 3) { pushUndo(); p.closed = true; syncPanel(); draw(); }
+}
+
+// ---------------------------------------------------------------- view
+function resize() { const r = $("stage").getBoundingClientRect(); cv.width = r.width; cv.height = r.height; draw(); }
+window.addEventListener("resize", resize);
+function fit() {
+  if (!img) return;
+  const s = Math.min(cv.width / img.naturalWidth, cv.height / img.naturalHeight) * 0.96;
+  view = { s, x: (cv.width - img.naturalWidth * s) / 2, y: (cv.height - img.naturalHeight * s) / 2 };
+}
+const toImg = (sx, sy) => [(sx - view.x) / view.s, (sy - view.y) / view.s];
+const toScr = (x, y) => [x * view.s + view.x, y * view.s + view.y];
+const clampImg = ([x, y]) => [Math.max(0, Math.min(A.width, x)), Math.max(0, Math.min(A.height, y))];
+
+function guides() {   // dashed rib guide lines at 1/4 and 3/4 of the chest box width
+  const b = A && A.chest_box; if (!b) return null;
+  return { right: b.x0 + (b.x1 - b.x0) * 0.25, left: b.x0 + (b.x1 - b.x0) * 0.75, y0: b.y0, y1: b.y1 };
+}
+
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (!img || !A) return;
+  ctx.save();
+  ctx.filter = `contrast(${$("contrast").value}%) brightness(${$("bright").value}%)` + ($("invert").checked ? " invert(1)" : "");
+  ctx.imageSmoothingEnabled = view.s < 2;
+  ctx.drawImage(img, view.x, view.y, img.naturalWidth * view.s, img.naturalHeight * view.s);
+  ctx.restore();
+  const all = $("showAll").checked;
+  // chest box
+  if (A.chest_box && (all || mode === "box")) {
+    const b = A.chest_box, [x0, y0] = toScr(b.x0, b.y0), [x1, y1] = toScr(b.x1, b.y1);
+    ctx.strokeStyle = BOX_COLOR; ctx.lineWidth = mode === "box" ? 2 : 1.5; ctx.setLineDash([]);
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    if (mode === "box") { ctx.fillStyle = BOX_COLOR; for (const [hx, hy] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) ctx.fillRect(hx - 4, hy - 4, 8, 8); }
+  }
+  // outlines
+  for (const s of STRUCTS) {
+    if (!all && !(mode === "poly" && s.id === curStruct)) continue;
+    const p = A.structures[s.id]; if (!p.points.length) continue;
+    const sel = mode === "poly" && s.id === curStruct;
+    ctx.strokeStyle = s.color; ctx.lineWidth = sel ? 2 : 1.4;
+    ctx.setLineDash(A.confidence[s.id] === "unsure" ? [6, 4] : []);
+    ctx.beginPath();
+    p.points.forEach(([x, y], k) => { const [sx, sy] = toScr(x, y); k ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+    if (p.closed) { ctx.closePath(); ctx.fillStyle = s.color + "22"; ctx.fill(); }
+    ctx.stroke(); ctx.setLineDash([]);
+    if (sel) {
+      ctx.fillStyle = s.color;
+      p.points.forEach(([x, y], k) => { const [sx, sy] = toScr(x, y); ctx.beginPath(); ctx.arc(sx, sy, k === 0 && !p.closed ? 5 : 3.2, 0, 7); ctx.fill(); });
+    }
+  }
+  // rib guides and points
+  const g = guides();
+  if (g && (all || mode === "rib")) {
+    for (const side of ["right", "left"]) {
+      if (mode === "rib") {
+        const [gx, gy0] = toScr(g[side], g.y0), [, gy1] = toScr(g[side], g.y1);
+        ctx.strokeStyle = RIB_COLOR[side] + (side === curSide ? "" : "88"); ctx.lineWidth = 1; ctx.setLineDash([5, 5]);
+        ctx.beginPath(); ctx.moveTo(gx, gy0); ctx.lineTo(gx, gy1); ctx.stroke(); ctx.setLineDash([]);
+      }
+      ctx.fillStyle = RIB_COLOR[side];
+      A.ribs[side].slice().sort((p, q) => p[1] - q[1]).forEach(([x, y], k) => {
+        const [sx, sy] = toScr(x, y);
+        ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 7); ctx.fill();
+        if (mode === "rib") { ctx.font = "11px system-ui"; ctx.fillText(String(k + 1), sx + 7, sy + 4); }
+      });
+    }
+  }
+  const missing = [];
+  if (!A.chest_box) missing.push("chest box");
+  $("status").textContent = `${A.image}  ·  ${A.width}×${A.height}  ·  zoom ${(view.s * 100).toFixed(0)}%` +
+    (missing.length ? `  ·  missing: ${missing.join(", ")}` : "  ·  chest box done");
+}
+
+// ---------------------------------------------------------------- mouse
+let drag = null, spaceDown = false;
+const HIT = 8;   // screen px
+function hitPoint(list, sx, sy) {
+  for (let k = list.length - 1; k >= 0; k--) { const [px, py] = toScr(...list[k]); if (Math.hypot(px - sx, py - sy) <= HIT) return k; }
+  return -1;
+}
+function hitEdge(pts, closed, sx, sy) {
+  const n = pts.length, m = closed ? n : n - 1;
+  for (let k = 0; k < m; k++) {
+    const [ax, ay] = toScr(...pts[k]), [bx, by] = toScr(...pts[(k + 1) % n]);
+    const L2 = (bx - ax) ** 2 + (by - ay) ** 2; if (!L2) continue;
+    const t = Math.max(0, Math.min(1, ((sx - ax) * (bx - ax) + (sy - ay) * (by - ay)) / L2));
+    if (Math.hypot(ax + t * (bx - ax) - sx, ay + t * (by - ay) - sy) <= HIT) return k + 1;
+  }
+  return -1;
+}
+function boxHandle(sx, sy) {
+  const b = A.chest_box; if (!b) return null;
+  const [x0, y0] = toScr(b.x0, b.y0), [x1, y1] = toScr(b.x1, b.y1);
+  const nx0 = Math.abs(sx - x0) <= HIT, nx1 = Math.abs(sx - x1) <= HIT, ny0 = Math.abs(sy - y0) <= HIT, ny1 = Math.abs(sy - y1) <= HIT;
+  const inX = sx > x0 - HIT && sx < x1 + HIT, inY = sy > y0 - HIT && sy < y1 + HIT;
+  const h = { l: nx0 && inY, r: nx1 && inY, t: ny0 && inX, b: ny1 && inX };
+  if (h.l || h.r || h.t || h.b) return h;
+  if (sx > x0 && sx < x1 && sy > y0 && sy < y1) return { move: true };
+  return null;
+}
+
+cv.addEventListener("contextmenu", (e) => e.preventDefault());
+cv.addEventListener("mousedown", (e) => {
+  if (!A) return;
+  const r = cv.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+  if (e.button === 2 || e.button === 1 || spaceDown) { drag = { kind: "pan", sx, sy, vx: view.x, vy: view.y }; return; }
+  if (e.button !== 0) return;
+  const p = clampImg(toImg(sx, sy));
+  if (mode === "box") {
+    const h = boxHandle(sx, sy);
+    pushUndo();
+    if (h) drag = { kind: "box", h, start: p, orig: { ...A.chest_box } };
+    else { A.chest_box = { x0: p[0], y0: p[1], x1: p[0], y1: p[1] }; drag = { kind: "newbox", start: p }; }
+  } else if (mode === "poly") {
+    const P = A.structures[curStruct];
+    if (A.not_visible[curStruct]) { A.not_visible[curStruct] = false; }
+    const k = hitPoint(P.points, sx, sy);
+    if (k >= 0 && e.altKey) { pushUndo(); P.points.splice(k, 1); if (P.points.length < 3) P.closed = false; }
+    else if (k === 0 && !P.closed && P.points.length >= 3) { closePoly(); }
+    else if (k >= 0) { pushUndo(); drag = { kind: "pt", list: P.points, k }; }
+    else if (e.shiftKey && P.points.length >= 2) {
+      const at = hitEdge(P.points, P.closed, sx, sy);
+      if (at >= 0) { pushUndo(); P.points.splice(at, 0, p); drag = { kind: "pt", list: P.points, k: at }; }
+    } else if (!P.closed) { pushUndo(); P.points.push(p); }
+  } else if (mode === "rib") {
+    if (!A.chest_box) { alert("Draw the chest box first: the rib guide lines come from it."); return; }
+    const L = A.ribs[curSide], k = hitPoint(L, sx, sy);
+    if (k >= 0 && e.altKey) { pushUndo(); L.splice(k, 1); }
+    else if (k >= 0) { pushUndo(); drag = { kind: "pt", list: L, k }; }
+    else { pushUndo(); L.push(p); }
+  }
+  syncPanel(); draw();
+});
+window.addEventListener("mousemove", (e) => {
+  if (!drag || !A) return;
+  const r = cv.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+  if (drag.kind === "pan") { view.x = drag.vx + sx - drag.sx; view.y = drag.vy + sy - drag.sy; draw(); return; }
+  const p = clampImg(toImg(sx, sy));
+  if (drag.kind === "newbox") {
+    const [ax, ay] = drag.start;
+    A.chest_box = { x0: Math.min(ax, p[0]), y0: Math.min(ay, p[1]), x1: Math.max(ax, p[0]), y1: Math.max(ay, p[1]) };
+  } else if (drag.kind === "box") {
+    const o = drag.orig, h = drag.h, b = { ...o };
+    if (h.move) {
+      const dx = p[0] - drag.start[0], dy = p[1] - drag.start[1];
+      const w = o.x1 - o.x0, hh = o.y1 - o.y0;
+      b.x0 = Math.max(0, Math.min(A.width - w, o.x0 + dx)); b.x1 = b.x0 + w;
+      b.y0 = Math.max(0, Math.min(A.height - hh, o.y0 + dy)); b.y1 = b.y0 + hh;
+    } else {
+      if (h.l) b.x0 = p[0]; if (h.r) b.x1 = p[0]; if (h.t) b.y0 = p[1]; if (h.b) b.y1 = p[1];
+    }
+    A.chest_box = { x0: Math.min(b.x0, b.x1), x1: Math.max(b.x0, b.x1), y0: Math.min(b.y0, b.y1), y1: Math.max(b.y0, b.y1) };
+  } else if (drag.kind === "pt") { drag.list[drag.k] = p; }
+  dirty = true; syncPanel(); draw();
+});
+window.addEventListener("mouseup", () => {
+  if (drag && drag.kind === "newbox") {
+    const b = A.chest_box;
+    if (!b || (b.x1 - b.x0) * view.s < 5 || (b.y1 - b.y0) * view.s < 5) { if (undo.length) A = JSON.parse(undo.pop()); }
+  }
+  drag = null; syncPanel(); draw();
+});
+cv.addEventListener("wheel", (e) => {
+  e.preventDefault(); if (!img) return;
+  const r = cv.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+  const f = Math.exp(-e.deltaY * 0.0015), ns = Math.max(0.05, Math.min(20, view.s * f));
+  const [ix, iy] = toImg(sx, sy);
+  view.s = ns; view.x = sx - ix * ns; view.y = sy - iy * ns; draw();
+}, { passive: false });
+
+// ---------------------------------------------------------------- keys
+window.addEventListener("keydown", (e) => {
+  if (["TEXTAREA", "SELECT"].includes(e.target.tagName) || (e.target.tagName === "INPUT" && e.target.type !== "checkbox" && e.target.type !== "range")) return;
+  if (e.target.tagName === "BUTTON" && e.key === " ") e.target.blur();
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); doUndo(); return; }
+  if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); save(false); return; }
+  if (e.key === " ") { spaceDown = true; e.preventDefault(); return; }
+  if (k === "1") setMode("box"); else if (k === "2") setMode("poly"); else if (k === "3") setMode("rib");
+  else if (k === "n" || e.key === "ArrowRight") openIdx(idx + 1);
+  else if (k === "p" || e.key === "ArrowLeft") openIdx(idx - 1);
+  else if (k === "f") { fit(); draw(); }
+  else if (k === "h") $("help").classList.toggle("show");
+  else if (e.key === "Enter") closePoly();
+  else if (e.key === "Backspace" && mode === "poly" && A) {
+    const P = A.structures[curStruct]; if (!P.closed && P.points.length) { pushUndo(); P.points.pop(); syncPanel(); draw(); }
+    e.preventDefault();
+  } else {
+    const s = STRUCTS.find(s => s.key === k);
+    if (s) { curStruct = s.id; setMode("poly"); syncPanel(); }
+  }
+});
+window.addEventListener("keyup", (e) => { if (e.key === " ") spaceDown = false; });
+
+resize(); setMode("box");
+</script>
+</body>
+</html>

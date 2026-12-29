@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pedlung"
+version = "0.1.0"
+description = "Lung-field segmentation for pediatric chest X-rays (research use only)"
+readme = "README.md"
+license = {text = "MIT (code); CC BY 4.0 (weights)"}
+requires-python = ">=3.10"
+# torch and torchvision are not listed so pip does not replace an existing CUDA build; install them first.
+dependencies = ["numpy", "pillow", "scipy"]
+
+[project.optional-dependencies]
+dicom = ["pydicom"]
+test = ["pytest"]
+
+[project.scripts]
+pedlung = "pedlung.cli:main"
+
+[tool.setuptools]
+packages = ["pedlung"]

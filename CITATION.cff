@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below. Preprint references will be added."
+title: "Pediatric pneumonia on chest X-rays: do models hold up at other hospitals?"
+authors:
+  - family-names: "[Family name]"
+    given-names: "[Given name]"
+license: MIT
+version: "0.2"
+repository-code: "https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization"
+date-released: "[YYYY-MM-DD]"

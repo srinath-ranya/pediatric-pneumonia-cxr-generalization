@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use pedlung, please cite it as below, and cite the Kermany and V7 Labs datasets it was trained on."
+title: "pedlung: lung-field segmentation for pediatric chest X-rays"
+version: 0.1.0
+date-released: 2026-12-26
+license: MIT
+authors:
+  - name: "The pedlung authors"   # replace with author names before publishing
+references:
+  - type: data
+    title: "Labeled Optical Coherence Tomography (OCT) and Chest X-Ray Images for Classification"
+    authors:
+      - family-names: Kermany
+        given-names: Daniel
+      - family-names: Zhang
+        given-names: Kang
+      - family-names: Goldbaum
+        given-names: Michael
+    year: 2018
+    doi: 10.17632/rscbjbr9sj.2
+    license: CC-BY-4.0
+  - type: data
+    title: "COVID-19 X-ray dataset (lung annotations)"
+    authors:
+      - name: "V7 Labs"
+    license: CC-BY-4.0
