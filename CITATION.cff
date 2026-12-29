@@ -5,6 +5,14 @@ authors:
   - family-names: "Ranya"
     given-names: "Srinath"
 license: MIT
-version: "0.2"
+version: "0.2.1"
+doi: "10.5281/zenodo.25757789"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25757790"
+    description: "This version (0.2.1) on Zenodo"
+  - type: url
+    value: "https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/tag/v0.2"
+    description: "Model weights (release v0.2)"
 repository-code: "https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization"
 date-released: "2026-12-29"

@@ -1,5 +1,8 @@
 # Pediatric pneumonia on chest X-rays: do models hold up at other hospitals?
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25757789.svg)](https://doi.org/10.5281/zenodo.25757789)
+[![Model weights: release v0.2](https://img.shields.io/badge/model%20weights-release%20v0.2-0072B2)](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/tag/v0.2)
+
 **A pneumonia model with AUC 97 at the hospital it learned from drops to AUC 72 at another hospital.** This
 repository shows why that happens, what recovers most of the loss, and how small a model can be and still do the
 job, with every number traceable to code and a pre-written rule.
@@ -58,6 +61,23 @@ than RAD-DINO as frozen features, and zero-shot they scored below the 0.87 M-par
 | 🔎 **Shortcut test** | Point it at any image dataset (one folder per class). It tells you whether file size, image dimensions or compression alone predict the labels, before a model learns that instead of the disease. No GPU needed. | [tools/SHORTCUT_TEST.md](tools/SHORTCUT_TEST.md) |
 | 🧰 **pedlung** | A lung segmenter for children's chest X-rays: Python package and command-line tool with built-in quality checks. On 618 held-out films, median Dice 0.97 against human outlines; an adult-trained segmenter scores 0.92. | [pedlung/README.md](pedlung/README.md) |
 
+## Download the models
+
+The trained weights are files attached to **[release v0.2](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/tag/v0.2)** (later releases hold only code and
+text). Click a file name to download it. Each zip holds the seed files, a model card with results, its licence and
+checksums.
+
+| Model | Download | Licence |
+| --- | --- | --- |
+| pedlung, the pediatric lung segmenter (for the demo and `pedlung/`) | [pedlung_v0.1_seed0.pt](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/download/v0.2/pedlung_v0.1_seed0.pt) (98 MB) | 🟢 Open |
+| Headline model: ResNet-18, three-site training, distilled (AUC 87.5 on VinDr-PCXR) | [threesite-distilled-resnet18.zip](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/download/v0.2/threesite-distilled-resnet18.zip) (202 MB) | 🟠 Research only |
+| Smallest strong model: MobileNet, 0.87 M parameters (AUC 86.3) | [threesite-distilled-size-mnv3s_b12.zip](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/download/v0.2/threesite-distilled-size-mnv3s_b12.zip) (11 MB) | 🟠 Research only |
+| ResNet-18 trained on Kermany only (the model that drops to 72.4 at VinDr-PCXR) | [kermany-resnet18.zip](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/download/v0.2/kermany-resnet18.zip) (67 MB) | 🟢 Open |
+
+All 21 files (nine Kermany-only models, the ConvNeXt-Tiny and the full size ladder) with checksums:
+[release v0.2](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/tag/v0.2). What each licence allows, and the full list: [WEIGHTS.md](WEIGHTS.md). Load a
+package with `code/scripts/load_released.py` (its model card shows how).
+
 ## The figures
 
 ![Lung outlines: adult-trained vs pediatric segmenter](figures/example_films.png)
@@ -114,7 +134,7 @@ Full tables: [RESULTS.md](RESULTS.md). One short note per study, with its questi
 | Folder | Contents |
 | --- | --- |
 | `code/` | Training and evaluation scripts for every experiment (`code/scripts/`, each with its rules in the docstring), the wavelet-input model package (`code/wavescreen/`), the LCRP reproduction (`code/lcrp/`) |
-| `pedlung/` | Pediatric lung-field segmenter v0.1: Python package, CLI, model card, evaluation script (weights as a release asset) |
+| `pedlung/` | Pediatric lung-field segmenter v0.1: Python package, CLI, model card, evaluation script (weights: [release v0.2](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/tag/v0.2)) |
 | `notes/` | Technical notes, one per study, generated from aggregate results |
 | `demo/` | A local browser demo of the segmenter: drop in an X-ray, see the lung outlines and self-checks ([demo/README.md](demo/README.md)) |
 | `tools/shortcut_test.py` | Shortcut test: can file properties alone (size, compression, format) predict your dataset's labels? ([guide](tools/SHORTCUT_TEST.md)) |
@@ -123,15 +143,18 @@ Full tables: [RESULTS.md](RESULTS.md). One short note per study, with its questi
 
 ## Getting started
 
-**Just want to see it work?** Run the local demo: `pip install -e pedlung`, download the weights, then
+**Just want to see it work?** Run the local demo: `pip install -e pedlung`, download the
+[pedlung weights](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/download/v0.2/pedlung_v0.1_seed0.pt) into `pedlung/weights/`, then
 `python demo/app.py` and drop an X-ray into the page that opens (or press a sample button). It runs on an ordinary
 laptop CPU in well under a second per film, and on a remote server through an SSH tunnel. Requirements and setup:
 [demo/README.md](demo/README.md).
 
 **Just want lung masks for pediatric chest X-rays?** Use the segmenter package: see [pedlung/README.md](pedlung/README.md)
-(`pip install -e pedlung`, then `python -m pedlung images/ --out results`). Its weights are a release asset.
+(`pip install -e pedlung`, then `python -m pedlung images/ --out results`). Weights:
+[pedlung_v0.1_seed0.pt](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/download/v0.2/pedlung_v0.1_seed0.pt), into `pedlung/weights/`.
 
-**Want the pneumonia models?** Download a package from the Releases page and read its model card. The Open ones
+**Want the pneumonia models?** Download a package from [release v0.2](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/tag/v0.2) (see
+[Download the models](#download-the-models)) and read its model card. The Open ones
 (trained on Kermany only) allow commercial use with attribution; the research-only ones (trained with VinDr-PCXR)
 are for scientific research only. Overview and conditions: [WEIGHTS.md](WEIGHTS.md).
 
@@ -209,4 +232,8 @@ results for it, no images, IDs or per-image outputs.
 
 ## Citation
 
-See [CITATION.cff](CITATION.cff). Preprints: links will be added here.
+Ranya S. *Pediatric pneumonia on chest X-rays: do models hold up at other hospitals?* Software, version
+0.2.1. Zenodo; 2026. doi:[10.5281/zenodo.25757790](https://doi.org/10.5281/zenodo.25757790). All versions:
+doi:[10.5281/zenodo.25757789](https://doi.org/10.5281/zenodo.25757789).
+
+Machine-readable: [CITATION.cff](CITATION.cff). Preprints: links will be added here.

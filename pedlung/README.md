@@ -19,7 +19,10 @@ pip install -e .            # installs numpy, pillow, scipy (torch/torchvision m
 pip install pydicom         # optional, for .dcm input
 ```
 
-The weights file `weights/pedlung_v0.1_seed0.pt` (98 MB) is checked against `weights/SHA256SUMS` on load.
+Download the weights file `pedlung_v0.1_seed0.pt` (98 MB) from
+[release v0.2](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/tag/v0.2)
+([direct link](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/download/v0.2/pedlung_v0.1_seed0.pt))
+into `weights/`. It is checked against `weights/SHA256SUMS` on load.
 
 ## Use
 

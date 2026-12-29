@@ -59,7 +59,9 @@ pip install pydicom
 ```
 
 4. **Weights.** Download `pedlung_v0.1_seed0.pt` (98 MB) from this repository's
-   [Releases page](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases) and put it in
+   [release v0.2](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/tag/v0.2)
+   ([direct download](https://github.com/srinath-ranya/pediatric-pneumonia-cxr-generalization/releases/download/v0.2/pedlung_v0.1_seed0.pt))
+   and put it in
    `pedlung/weights/`. pedlung checks the file against `pedlung/weights/SHA256SUMS` when it loads. If you keep it
    elsewhere, pass `--weights PATH` when you start the demo.
 
