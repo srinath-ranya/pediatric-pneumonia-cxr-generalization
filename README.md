@@ -4,6 +4,8 @@
 > make decisions about patients. The models have been checked on two pediatric hospitals' data, and the results
 > show that accuracy does not carry over between hospitals without retraining.
 
+![Near-perfect at home, much worse elsewhere](figures/summary.png)
+
 Pneumonia classifiers trained on the popular Kermany pediatric chest X-ray benchmark report near-perfect accuracy.
 We rebuilt that benchmark without its leaks and asked whether such models work at other hospitals, what makes them
 generalise, and how small they can be.
@@ -23,6 +25,11 @@ generalise, and how small they can be.
 - **Lung crops do not help**, and a pediatric lung segmenter we trained (`pedlung/`) fixes the adult segmenter's
   misses but not the shortcut the crop box carries.
 
+![Lung outlines: adult-trained vs pediatric segmenter](figures/example_films.png)
+
+*Typical Kermany test films (the median improvement in each class, not the best cases). Orange: an adult-trained
+lung segmenter; blue: our pediatric segmenter. Films: Kermany et al., CC BY 4.0.*
+
 ![Models trained on one hospital fail at another](figures/external_gap.png)
 ![Size ladder](figures/size_ladder.png)
 ![Google foundation models vs distilled models](figures/foundation_models.png)
@@ -31,6 +38,18 @@ Every experiment's rules (questions, metrics, decision thresholds) were written 
 results are three-seed ensembles with bootstrap 95% confidence intervals, corrected for multiple testing where
 stated. Tables: [RESULTS.md](RESULTS.md). One short note per study, with its question, code, results and caveats:
 [notes/](notes/README.md); read notes 01, 02 and 09 first.
+
+## What didn't work
+
+Negative results, in short (details and numbers: [notes/10](notes/10-what-didnt-work.md)):
+
+- **Wavelet inputs**, the project's starting idea: on lung CT they looked as good as ResNet-50 in cross-validation
+  but fell 12-19 points behind on held-out scans; on pediatric X-rays they gave no consistent gain.
+- **Cropping to the lungs**, even with a better pediatric segmenter.
+- **Bigger medical foundation models**, as features or zero-shot, and showing MedGemma more of the image.
+- **Distillation from a single hospital's data**: the teacher helped only once training data came from several hospitals.
+- **Thresholds and published accuracy did not transfer**, and several small gains do not survive strict
+  multiple-testing correction.
 
 ## What is here
 

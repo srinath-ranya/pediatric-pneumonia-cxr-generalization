@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import glob
 import json
+import statistics
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +25,7 @@ def _load(pat: str) -> tuple[dict, str]:
 
 
 pc = lambda x: f"{100 * x:.1f}"
-ci = lambda v: f"{pc(v[0])} ({pc(v[1])}-{pc(v[2])})"
+ci = lambda v: "not run" if v is None else f"{pc(v[0])} ({pc(v[1])}-{pc(v[2])})"
 dd = lambda v: f"{100 * v[0]:+.1f} [{100 * v[1]:+.1f}, {100 * v[2]:+.1f}]"
 n0 = lambda x: f"{x:,.0f}"
 
@@ -36,7 +37,13 @@ def verdict(v) -> str:
 
 # FIXED values (reports without a JSON output)
 SIZE_SHORTCUT_AUC = 87.7  # random forest on width, height and aspect ratio, Kermany test; D-038
+CT_WAVELET = {"resnet50": 96.6, "wavelet_lo": 77.6, "wavelet_hi": 84.3, "gap_lo": 12.3, "gap_hi": 19.0}  # D-028/D-029
 ORIG_STUDY = {"accuracy": 92.8, "sensitivity": 93.2, "specificity": 90.1}  # Kermany et al., Cell 2018, as published
+
+NIH_NOTE = ("NIH columns: children (under 18) and adults in the official NIH ChestX-ray14 test split. Read them with "
+            "care: NIH labels are mined from report text and are noisy for pneumonia, the children's test set is small "
+            "(wide intervals), and RAD-DINO (the teacher), EmbeddingGemma and the Google models were pretrained on "
+            "ChestX-ray14, so these are not independent tests.")
 
 NOTICE = ("> **Research only.** Nothing here is a medical device or has been tested for clinical use. Do not use "
           "these models or results to make decisions about patients.")
@@ -122,21 +129,35 @@ def note_multisite():
               "foundation-model teacher help small models?", "code/scripts/cxr_threesite.py, code/scripts/cxr3_distill.py",
               [tn, dn])
     L += ["## Training data (ConvNeXt-Tiny, 3-seed ensembles, 224 px)", "",
-          "| Training set | Kermany AUC | VinDr-PCXR AUC |", "| --- | --- | --- |"]
+          "| Training set | Kermany AUC | VinDr-PCXR AUC | NIH children AUC | NIH adults AUC |",
+          "| --- | --- | --- | --- | --- |"]
     for a, lab in arms.items():
         m = T["models"][f"{a}/convnext_tiny-img224"]
-        L.append(f"| {lab} | {ci(m['kermany'][0])} | {ci(m['vindr'][0])} |")
+        L.append(f"| {lab} | {ci(m['kermany'][0])} | {ci(m['vindr'][0])} | {ci(m['nih_child'][0])} | "
+                 f"{ci(m['nih_adult'][0])} |")
     L += ["", "## Distillation from a frozen RAD-DINO probe (three-site training set)", "",
           f"The teacher is a logistic-regression probe on frozen {D['teacher']['chosen'].upper().replace('RADDINO', 'RAD-DINO')} "
           f"features (VinDr-PCXR AUC {ci(D['models']['teacher/vindr'])}). Students learn from its soft labels.", "",
-          "| Student | Without teacher, VinDr-PCXR | With teacher, VinDr-PCXR | Difference [95% CI] |",
-          "| --- | --- | --- | --- |"]
+          "| Student | Without teacher, VinDr-PCXR | With teacher, VinDr-PCXR | Difference [95% CI] | "
+          "With teacher, NIH children | With teacher, NIH adults |",
+          "| --- | --- | --- | --- | --- | --- |"]
     for k, n in (("convnext_tiny", "ConvNeXt-Tiny"), ("resnet50", "ResNet-50"), ("resnet34", "ResNet-34"),
                  ("resnet18", "ResNet-18")):
         kd, pl = D["models"][f"kd/{k}-img224"], D["models"][f"plain/{k}-img224"]
         d = D["paired"][f"kd-plain/{k}-img224/vindr"]
-        L.append(f"| {n} | {ci(pl['vindr'][0])} | {ci(kd['vindr'][0])} | {dd(d)} ({verdict(d)}) |")
-    L += ["", "- A second pediatric hospital in training closes much of the gap; adult NIH films add little.",
+        L.append(f"| {n} | {ci(pl['vindr'][0])} | {ci(kd['vindr'][0])} | {dd(d)} ({verdict(d)}) | "
+                 f"{ci(kd['nih_child'][0])} | {ci(kd['nih_adult'][0])} |")
+    tw, al = T["models"]["twosite/convnext_tiny-img224"], T["models"]["all/convnext_tiny-img224"]
+    nih = [T["models"][f"{a_}/convnext_tiny-img224"][s_][0][0] for a_ in arms for s_ in ("nih_child", "nih_adult")]
+    nih += [D["models"][f"kd/{k}-img224"][s_][0][0] for k in ("convnext_tiny", "resnet50", "resnet34", "resnet18")
+            for s_ in ("nih_child", "nih_adult")]
+    L += ["", NIH_NOTE, "",
+          "- A second pediatric hospital in training closes much of the gap at VinDr-PCXR.",
+          f"- Adding all NIH films moves VinDr-PCXR little ({pc(tw['vindr'][0][0])} to {pc(al['vindr'][0][0])}) but "
+          f"raises the NIH scores (adults {pc(tw['nih_adult'][0][0])} to {pc(al['nih_adult'][0][0])}), as expected "
+          "once NIH is part of training.",
+          f"- Every model is weakest on NIH (AUC {pc(min(nih))}-{pc(max(nih))} in these tables), well below its "
+          "Kermany and VinDr-PCXR scores.",
           "- Distilled students match or beat their teacher's features at a fraction of the cost.", "",
           "## Caveats", "",
           "- The VinDr-PCXR test split was used in earlier studies, so these are no longer strictly external results; "
@@ -153,10 +174,12 @@ def note_size(size_rows):
     L = _head("04", "How small can the model be?",
               "With the three-site data and the RAD-DINO teacher, what is the smallest model that keeps accuracy?",
               "code/scripts/cxr3_size.py", [sn])
-    L += ["| Model | Parameters (M) | Kermany AUC | VinDr-PCXR AUC | VinDr-PCXR, no teacher |",
-          "| --- | --- | --- | --- | --- |"]
+    L += ["| Model | Parameters (M) | Kermany AUC | VinDr-PCXR AUC | NIH children AUC | NIH adults AUC | "
+          "VinDr-PCXR, no teacher |", "| --- | --- | --- | --- | --- | --- | --- |"]
     for n, p, kd, pl in size_rows():
-        L.append(f"| {n} | {p:.3f} | {ci(kd['kermany'])} | {ci(kd['vindr'])} | {ci(pl['vindr']) if pl else '-'} |")
+        L.append(f"| {n} | {p:.3f} | {ci(kd['kermany'])} | {ci(kd['vindr'])} | {ci(kd['nih_child'])} | "
+                 f"{ci(kd['nih_adult'])} | {ci(pl['vindr']) if pl else '-'} |")
+    L += ["", NIH_NOTE]
     L += ["", "- About one million parameters is the floor: models of 0.7-1.5 M parameters lose one to two AUC points "
           "against ResNet-18 (11.2 M); below 0.2 M the loss grows quickly.",
           "- On the Kermany test every distilled model, down to 11,000 parameters, stays above AUC 95, so that "
@@ -172,17 +195,20 @@ def note_google(FG, GROWS, gval):
               "Are newer, larger medical foundation models (CXR Foundation, MedSigLIP, MedGemma 1.5 and 2) better "
               "than RAD-DINO as frozen features, and how do they compare with our distilled models?",
               "code/scripts/fm_google_report.py and the feature scripts it lists", [fn])
-    L += ["| Model | Kermany AUC | VinDr-PCXR AUC | VinDr-PCXR, minus distilled MobileNetV3-S (0.87 M) [95% CI] |",
-          "| --- | --- | --- | --- |"]
+    L += ["| Model | Kermany AUC | VinDr-PCXR AUC | NIH children AUC | NIH adults AUC | "
+          "VinDr-PCXR, minus distilled MobileNetV3-S (0.87 M) [95% CI] |", "| --- | --- | --- | --- | --- | --- |"]
     vz = {}
     for lab, t, k in GROWS:
         key = f"probe/{k}" if t == "probe" else f"zs/{k}"
         d = FG["q4"][f"{key}|kd/mnv3s_b12|vindr"]["diff"]
         vz[key] = verdict(d)
-        L.append(f"| {lab} | {ci(gval(t, k, 'kermany'))} | {ci(gval(t, k, 'vindr'))} | {dd(d)} ({verdict(d)}) |")
+        L.append(f"| {lab} | {ci(gval(t, k, 'kermany'))} | {ci(gval(t, k, 'vindr'))} | {ci(gval(t, k, 'nih_child'))} | "
+                 f"{ci(gval(t, k, 'nih_adult'))} | {dd(d)} ({verdict(d)}) |")
     for k, n in (("kd/convnext9", "ConvNeXt-Tiny"), ("kd/mnv3s_b12", "MobileNetV3-S, blocks 0-11")):
         dm = FG["distilled"][k]
-        L.append(f"| Distilled {n} ({dm['params_M']} M) | {ci(dm['kermany'])} | {ci(dm['vindr'])} | - |")
+        L.append(f"| Distilled {n} ({dm['params_M']} M) | {ci(dm['kermany'])} | {ci(dm['vindr'])} | "
+                 f"{ci(dm['nih_child'])} | {ci(dm['nih_adult'])} | - |")
+    L += ["", NIH_NOTE]
     QN = {"medsiglip": "MedSigLIP", "cxrfc": "CXR Foundation ELIXR-C", "cxrfb": "CXR Foundation ELIXR-B"}
     q1 = {k: verdict(FG["paired"][f"Q1 {k} vindr"]) for k in ("medsiglip", "cxrfc", "cxrfb")}
     better = [k for k, v in q1.items() if v == "higher"]
@@ -331,6 +357,72 @@ def note_limits():
     return "09-multiple-testing-and-limits.md", "\n".join(L)
 
 
+def note_negative():
+    E, en = _load("pcxr_external_vindr_2*.json")
+    C, cn = _load("cxr3_lungcrop_2*.json")
+    O, on = _load("cxr3_lungcrop_ours_2*.json")
+    T, tn = _load("cxr_threesite_2*.json")
+    M, mn = _load("cxr_multiplicity_2*.json")
+    FG = json.loads(_latest("fm_google_2*_q4.json").read_text(encoding="utf-8"))
+    R, rn = _load("pcxr_reproduction_2*.json")
+    m = E["models"]
+    au = lambda k: pc(m[k]["auc"][0])
+    att = [m[k]["att_sens"][0] for k in m]
+    cr = C["crop_minus_full"]["plain/resnet18-img224/vindr"]
+    oc = O["ours_minus_psp"]["plain/resnet18-img224/vindr"]
+    tw, pe = T["models"]["twosite/convnext_tiny-img224"], T["models"]["peds/convnext_tiny-img224"]
+    vit = E["distillation"]["mobilenet_v3_small-img224"]["all"]["vit_minus_plain"]["auc"]
+    cnn = E["distillation"]["mobilenet_v3_small-img224"]["all"]["cnn_minus_plain"]["auc"]
+    q1 = [verdict(FG["paired"][f"Q1 {k} vindr"]) for k in ("medsiglip", "cxrfc", "cxrfb")]
+    zs = [verdict(v["diff"]) for k, v in FG["q4"].items() if k.startswith("zs/") and k.endswith("|kd/mnv3s_b12|vindr")]
+    z = FG["zero_shot"]
+    S = M["summary"]["ALL"]
+    ca = R["clean:A"]["rules"]["val-selected"]["ensemble"]
+    L = _head("10", "What didn't work",
+              "Which ideas, including some we expected to work, failed or made no clear difference?",
+              "see the note linked in each item", [en, cn, on, tn, mn, rn])
+    L += ["Negative results are results. Each item links to its note; differences are paired bootstraps, and "
+          "\"no clear difference\" means the 95% interval includes zero.", "",
+          "## Ideas that did not help", "",
+          f"1. **Wavelet inputs (the project's starting idea).** On lung-cancer CT, the wavelet-input networks looked "
+          f"as good as ResNet-50 in cross-validation, but on the held-out scans they scored {CT_WAVELET['wavelet_lo']}-"
+          f"{CT_WAVELET['wavelet_hi']}% against ResNet-50's {CT_WAVELET['resnet50']}% ({CT_WAVELET['gap_lo']}-"
+          f"{CT_WAVELET['gap_hi']} points lower): cross-validation had rewarded recognising nearby slices of scans "
+          "already seen. On pediatric X-rays, Haar-wavelet inputs gave no consistent gain at VinDr-PCXR "
+          f"(MobileNetV3-Small: 224 px {au('mobilenet_v3_small-img224')}, 112 px {au('mobilenet_v3_small-img112')}, "
+          f"Haar 1 level {au('mobilenet_v3_small-haar1')}, 2 levels {au('mobilenet_v3_small-haar2')}; ResNet-18: "
+          f"224 px {au('resnet18-img224')}, 112 px {au('resnet18-img112')}, Haar 1 level {au('resnet18-haar1')}, "
+          f"2 levels {au('resnet18-haar2')}; intervals overlap).",
+          f"2. **Cropping to the lungs** ([note 06](06-lung-crops.md)). Without a teacher, crops lowered VinDr-PCXR "
+          f"AUC by {dd(cr['diff'])} ({cr['verdict']}); a better (pediatric) segmenter for the crop changed nothing "
+          f"({dd(oc['diff'])}, {oc['verdict']}).",
+          f"3. **Adding NIH children** to two-hospital training ([note 03](03-multisite-distillation.md)). VinDr-PCXR "
+          f"{pc(tw['vindr'][0][0])} to {pc(pe['vindr'][0][0])}; NIH children {pc(tw['nih_child'][0][0])} to "
+          f"{pc(pe['nih_child'][0][0])}. Only adding all NIH films (adults included) moved the NIH scores.",
+          f"4. **A teacher for students trained on Kermany only.** MobileNetV3-Small, VinDr-PCXR, against training "
+          f"without a teacher: CNN teacher {dd(cnn)} ({verdict(cnn)}), vision-transformer teacher {dd(vit)} "
+          f"({verdict(vit)}). In our runs, distillation helped only once the training data came from several hospitals.",
+          f"5. **Bigger medical foundation models** ([note 05](05-google-foundation-models.md)). As frozen features, "
+          f"no Google model was clearly better than RAD-DINO (VinDr-PCXR, all {len(q1)} probes: "
+          f"{q1[0] if len(set(q1)) == 1 else ', '.join(q1)}); zero-shot, "
+          f"{sum(v == 'lower' for v in zs)} of {len(zs)} scores were clearly below a distilled 0.87 M-parameter model.",
+          f"6. **Showing MedGemma 2 more of the image.** 1,120 image tokens instead of 280: VinDr-PCXR "
+          f"{pc(z['mg2_280']['vindr'][0])} to {pc(z['mg2_1120']['vindr'][0])}, but Kermany "
+          f"{pc(z['mg2_280']['kermany'][0])} to {pc(z['mg2_1120']['kermany'][0])}. No reliable gain.",
+          "7. **Models below about 0.2 million parameters** ([note 04](04-size-ladder.md)). With the same data and "
+          "teacher, VinDr-PCXR AUC fell steeply; the Kermany test did not show it.", "",
+          "## Things that did not transfer", "",
+          f"8. **The original study's accuracy** ([note 01](01-kermany-benchmark.md)). Re-running its method on the "
+          f"cleaned split gave specificity {pc(ca['specificity'])}% against the published {ORIG_STUDY['specificity']}%.",
+          f"9. **Thresholds.** A threshold set for 99% sensitivity on Kermany validation caught a median "
+          f"{pc(statistics.median(att))}% (range {pc(min(att))}-{pc(max(att))}%) of pneumonia films at VinDr-PCXR "
+          f"across {len(att)} Kermany-trained models ([note 02](02-external-test.md)).",
+          f"10. **Small gains under strict correction** ([note 09](09-multiple-testing-and-limits.md)). Of "
+          f"{S['clear']} clear differences, {S['clear'] - S['holm_all']} do not survive Holm correction, including "
+          "several one- to two-point distillation gains.", ""]
+    return "10-what-didnt-work.md", "\n".join(L)
+
+
 def index(notes: list[tuple[str, str]]) -> str:
     L = ["# Technical notes", "", NOTICE, "",
          "Short write-ups of each study, generated from aggregate result files so the numbers match the runs. "
@@ -348,7 +440,7 @@ def index(notes: list[tuple[str, str]]) -> str:
 
 def build(size_rows, FG, GROWS, gval) -> dict[str, str]:
     notes = [note_benchmark(), note_external(), note_multisite(), note_size(size_rows), note_google(FG, GROWS, gval),
-             note_crops(), note_segmenter(), note_datasets(), note_limits()]
+             note_crops(), note_segmenter(), note_datasets(), note_limits(), note_negative()]
     out = {f"notes/{fn}": text for fn, text in notes}
     out["notes/README.md"] = index(notes)
     return out

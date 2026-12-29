@@ -15,6 +15,7 @@ Short write-ups of each study, generated from aggregate result files so the numb
 | [07](07-pediatric-segmenter.md) | A pediatric lung segmenter |
 | [08](08-datasets.md) | The datasets, described |
 | [09](09-multiple-testing-and-limits.md) | Multiple testing and overall limitations |
+| [10](10-what-didnt-work.md) | What didn't work |
 
 Read 01, 02 and 09 first: they set the limits on everything else.
 
